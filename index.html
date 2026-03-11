@@ -1,0 +1,259 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Elite POS Ultra V4 | WhatsApp Reporting</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <style>
+        :root { --primary: #00ff88; --secondary: #60efff; --dark: #0f172a; --card: #1e293b; --text: #f8fafc; --danger: #ff4757; --warning: #f39c12; }
+        body { font-family: 'Segoe UI', sans-serif; background: var(--dark); color: var(--text); padding: 10px; margin: 0; overflow: hidden; }
+        .main-grid { display: grid; grid-template-columns: 1.6fr 1.2fr; grid-template-rows: 1.6fr 1.1fr; gap: 12px; height: 97vh; }
+        .panel { background: var(--card); border-radius: 12px; padding: 15px; border: 1px solid rgba(255,255,255,0.1); display: flex; flex-direction: column; overflow: hidden; }
+        .panel-bill { border-top: 5px solid var(--primary); }
+        .panel-history { border-top: 5px solid var(--secondary); }
+        .panel-refund { border-top: 5px solid var(--danger); }
+        .panel-expenses { border-top: 5px solid var(--warning); }
+        .table-container { flex-grow: 1; overflow-y: auto; margin-top: 8px; background: rgba(0,0,0,0.2); border-radius: 8px; }
+        table { width: 100%; border-collapse: collapse; font-size: 13px; }
+        th { text-align: left; color: #94a3b8; padding: 10px; border-bottom: 2px solid #334155; position: sticky; top: 0; background: #1e293b; z-index: 10; }
+        td { padding: 10px; border-bottom: 1px solid rgba(255,255,255,0.05); }
+        input, select, textarea { width: 100%; padding: 10px; background: #0f172a; border: 1px solid #334155; border-radius: 8px; color: white; margin-bottom: 8px; box-sizing: border-box; font-family: inherit; }
+        .modal { display: none; position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); background: #1e293b; padding: 25px; border-radius: 15px; border: 2px solid var(--secondary); z-index: 10000; width: 450px; box-shadow: 0 0 100px rgba(0,0,0,0.9); }
+        .btn { padding: 12px 20px; border-radius: 8px; border: none; cursor: pointer; font-weight: bold; font-size: 14px; }
+        .btn-primary { background: var(--primary); color: #000; }
+        .btn-danger { background: var(--danger); color: #fff; }
+        .btn-warning { background: var(--warning); color: #fff; }
+        .suggestions { position: absolute; width: 100%; background: #1e293b; border: 1px solid var(--primary); z-index: 5000; display: none; max-height: 200px; overflow-y: auto; }
+        .s-item { padding: 10px; cursor: pointer; border-bottom: 1px solid #334155; }
+        .s-item:hover { background: #2d3e50; }
+        @media print { body * { visibility: hidden; } #printArea, #printArea * { visibility: visible; } #printArea { position: absolute; left: 0; top: 0; width: 100%; color: black !important; background: white !important; } .no-print { display: none !important; } .only-print { display: block !important; } }
+    </style>
+</head>
+<body>
+
+<div class="main-grid no-print">
+    <div class="panel panel-bill">
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+            <h2 style="margin:0">🛒 PHARMACY POS</h2>
+            <button class="btn btn-warning" onclick="openShiftAdminModal()">🛑 END SHIFT</button>
+        </div>
+        <div style="position:relative; margin-top:10px;">
+            <input type="text" id="mainSearch" placeholder="Search Medicine..." onkeyup="searchMedicine(this.value, 'sale')">
+            <div id="saleSuggest" class="suggestions"></div>
+        </div>
+        <div class="table-container" id="printArea">
+            <div class="only-print" style="display:none; text-align:center; color:black;"><h1>ELKADY PHARMACY</h1><p id="pDate"></p><hr></div>
+            <table><thead><tr><th>Item</th><th>Qty</th><th>Price</th><th>Total</th><th class="no-print">X</th></tr></thead><tbody id="billBody"></tbody></table>
+            <div class="only-print" id="pFoot" style="display:none; text-align:right; color:black; margin-top:20px;">
+                <p>Subtotal: <span id="pSub">0</span> | Discount: <span id="pDisc">0</span>%</p>
+                <h2>FINAL: <span id="pFinal">0</span> EGP</h2>
+            </div>
+        </div>
+        <div style="margin-top:10px; display:flex; justify-content:space-between; align-items:center;">
+            <span>Disc%: <input type="number" id="billDisc" value="0" style="width:60px; display:inline; margin:0" oninput="renderBill()"></span>
+            <h2 style="margin:0; color:var(--primary)">TOTAL: <span id="billTotal">0.00</span></h2>
+            <button class="btn btn-primary" onclick="printAndSaveBill()">PRINT & SAVE</button>
+        </div>
+    </div>
+
+    <div class="panel panel-history">
+        <h3 style="margin:0">📜 SALES HISTORY</h3>
+        <div class="table-container"><table><thead><tr><th>Time</th><th>Item</th><th>Total</th><th>Disc</th></tr></thead><tbody id="historyBody"></tbody></table></div>
+    </div>
+
+    <div class="panel panel-refund">
+        <div style="display:flex; justify-content:space-between;"><h3 style="margin:0; color:var(--danger)">↩️ REFUNDS</h3><button class="btn btn-danger" onclick="openModal('refundModal')">Add Refund</button></div>
+        <div class="table-container"><table><thead><tr><th>Item</th><th>Qty</th><th>Value</th><th>Time</th></tr></thead><tbody id="refundBody"></tbody></table></div>
+    </div>
+
+    <div class="panel panel-expenses">
+        <div style="display:flex; justify-content:space-between;"><h3 style="margin:0; color:var(--warning)">💸 EXPENSES</h3><button class="btn btn-warning" onclick="openModal('expModal')">Add Expense</button></div>
+        <div class="table-container"><table><thead><tr><th>To</th><th>Item</th><th>Amt</th><th>Bill</th></tr></thead><tbody id="expBody"></tbody></table></div>
+    </div>
+</div>
+
+<div class="modal" id="shiftAdminModal">
+    <h3 style="margin-top:0; color:var(--secondary)">📝 SHIFT LOG (بيانات الشفت)</h3>
+    <input type="text" id="adminName" placeholder="Shift Manager Name (أقر أنا..)">
+    <div style="display:flex; gap:10px;">
+        <select id="shiftNumber"><option value="1">Shift 1</option><option value="2">Shift 2</option><option value="3">Shift 3</option></select>
+        <input type="date" id="shiftDate">
+    </div>
+    <input type="time" id="shiftFrom" placeholder="Work Started At">
+    <textarea id="shiftNotes" placeholder="Additional Details / Notes (Optional)" rows="2"></textarea>
+    <button class="btn btn-primary" style="width:100%" onclick="goToSummary()">CONTINUE TO SUMMARY</button>
+    <button class="btn btn-danger" style="width:100%; margin-top:5px;" onclick="closeAllModals()">CANCEL</button>
+</div>
+
+<div class="modal" id="shiftSummaryModal">
+    <h3 style="margin-top:0; color:var(--primary)">📊 FINAL SUMMARY</h3>
+    <div id="shiftStats" style="line-height:1.8; font-size:16px; background:rgba(0,0,0,0.2); padding:10px; border-radius:8px;"></div>
+    <div style="margin-top:15px;">
+        <button class="btn btn-warning" style="width:100%" onclick="completeShiftAndWhatsApp()">DOWNLOAD EXCEL & SEND WHATSAPP</button>
+        <button class="btn btn-danger" style="width:100%; margin-top:5px;" onclick="closeAllModals()">CLOSE</button>
+    </div>
+</div>
+
+<div class="modal" id="qtyModal">
+    <h3 id="mName"></h3><span id="mInfo" style="color:var(--primary); font-size:12px;"></span>
+    <input type="text" id="qtyInput" placeholder="Qty (1 or 1.2)" onkeydown="if(event.key==='Enter') addMedicineToBill()">
+    <button class="btn btn-primary" style="width:100%" onclick="addMedicineToBill()">ADD</button>
+    <button class="btn btn-danger" style="width:100%; margin-top:5px;" onclick="closeAllModals()">CANCEL</button>
+</div>
+
+<div class="modal" id="refundModal">
+    <h3>Refund Medicine</h3>
+    <input type="text" id="refSearch" placeholder="Search..." onkeyup="searchMedicine(this.value, 'ref')">
+    <div id="refSuggest" class="suggestions"></div>
+    <div style="display:flex; gap:10px;"><input type="text" id="refQty" placeholder="Qty"><input type="number" id="refPrice" placeholder="Price"></div>
+    <button class="btn btn-primary" style="width:100%; margin-top:10px;" onclick="submitRefund()">CONFIRM</button>
+    <button class="btn btn-danger" style="width:100%; margin-top:5px;" onclick="closeAllModals()">CANCEL</button>
+</div>
+
+<div class="modal" id="expModal">
+    <h3>Add Expense</h3>
+    <input type="text" id="expTo" placeholder="Recipient"><input type="text" id="expItem" placeholder="Product"><input type="number" id="expAmount" placeholder="Amount">
+    <label><input type="checkbox" id="expBill"> Invoice Included</label>
+    <button class="btn btn-primary" style="width:100%; margin-top:10px;" onclick="submitExpense()">SAVE</button>
+    <button class="btn btn-danger" style="width:100%; margin-top:5px;" onclick="closeAllModals()">CANCEL</button>
+</div>
+
+<script>
+    let stock = JSON.parse(localStorage.getItem('pharmacyData')) || [];
+    let sales = [], refunds = [], expenses = [], currentBill = [], activeItem = null;
+    const TARGET_WHATSAPP = "201152699668"; // رقم الواتساب المبرمج
+
+    // Basic Logic Functions
+    function searchMedicine(val, mode) {
+        let box = document.getElementById(mode==='sale'?'saleSuggest':'refSuggest');
+        if(!val){ box.style.display='none'; return; }
+        let matches = stock.filter(m => m.name.toLowerCase().includes(val.toLowerCase()));
+        box.innerHTML = '';
+        matches.forEach(m => {
+            let d = document.createElement('div'); d.className='s-item';
+            d.innerHTML = `<b>${m.name}</b> <span style="float:right">${m.price}</span><br><small>Strips: ${m.strips} | Stock: ${m.qty.toFixed(1)}</small>`;
+            d.onclick = () => { if(mode==='sale') openQty(m); else selectRef(m); };
+            box.appendChild(d);
+        });
+        box.style.display='block';
+    }
+
+    function openQty(m){ activeItem=m; document.getElementById('saleSuggest').style.display='none'; document.getElementById('mName').innerText=m.name; document.getElementById('mInfo').innerText=`Price:${m.price} | Strips:${m.strips}`; openModal('qtyModal'); setTimeout(()=>document.getElementById('qtyInput').focus(),100); }
+    
+    function parseQty(input, item){
+        let b=0, s=0; if(input.includes('.')){ let p=input.split('.'); b=parseInt(p[0])||0; s=parseInt(p[1])||0; } else { b=parseFloat(input); }
+        return { deduct: b + (s/item.strips), total: (b*item.price) + (s*(item.price/item.strips)), label: input.includes('.')?`${b}B ${s}S`:`${b}B` };
+    }
+
+    function addMedicineToBill() {
+        let v = document.getElementById('qtyInput').value; if(!v || !activeItem) return;
+        let r = parseQty(v, activeItem);
+        currentBill.push({ name: activeItem.name, qty: r.label, deduct: r.deduct, total: r.total, price: activeItem.price });
+        renderBill(); closeAllModals(); document.getElementById('mainSearch').value='';
+    }
+
+    function renderBill() {
+        let b = document.getElementById('billBody'); b.innerHTML = ''; let sub = 0;
+        let d = parseFloat(document.getElementById('billDisc').value)||0;
+        currentBill.forEach((it, i) => { sub += it.total; b.innerHTML += `<tr><td>${it.name}</td><td>${it.qty}</td><td>${it.price}</td><td>${it.total.toFixed(2)}</td><td class="no-print"><button onclick="currentBill.splice(${i},1);renderBill()">X</button></td></tr>`; });
+        document.getElementById('billTotal').innerText = (sub - (sub*(d/100))).toFixed(2);
+    }
+
+    function printAndSaveBill() {
+        if(!currentBill.length) return;
+        let sub=0; currentBill.forEach(i=>sub+=i.total); let d=document.getElementById('billDisc').value; let final=document.getElementById('billTotal').innerText;
+        document.getElementById('pDate').innerText=new Date().toLocaleString(); document.getElementById('pSub').innerText=sub.toFixed(2); document.getElementById('pDisc').innerText=d; document.getElementById('pFinal').innerText=final;
+        currentBill.forEach(i => {
+            let s = stock.find(st => st.name === i.name); if(s) s.qty -= i.deduct;
+            sales.unshift({ time: new Date().toLocaleTimeString(), name: i.name, total: i.total.toFixed(2), disc: d+"%" });
+        });
+        localStorage.setItem('pharmacyData', JSON.stringify(stock));
+        document.querySelectorAll('.only-print, #pFoot').forEach(el => el.style.display='block');
+        window.print();
+        document.querySelectorAll('.only-print, #pFoot').forEach(el => el.style.display='none');
+        currentBill = []; document.getElementById('billDisc').value=0; renderBill(); renderHistory();
+    }
+
+    // --- Shift Logic ---
+    function openShiftAdminModal() {
+        document.getElementById('shiftDate').valueAsDate = new Date();
+        openModal('shiftAdminModal');
+    }
+
+    function goToSummary() {
+        if(!document.getElementById('adminName').value) { alert("Please enter Manager Name!"); return; }
+        let sT = sales.reduce((a,b)=> a+parseFloat(b.total), 0);
+        let rT = refunds.reduce((a,b)=> a+b.total, 0);
+        let eT = expenses.reduce((a,b)=> a+b.amount, 0);
+        document.getElementById('shiftStats').innerHTML = `
+            <b>Manager:</b> ${document.getElementById('adminName').value}<br>
+            <b>Sales Total:</b> ${sT.toFixed(2)}<br>
+            <b>Refunds Total:</b> ${rT.toFixed(2)}<br>
+            <b>Expenses Total:</b> ${eT.toFixed(2)}<hr>
+            <b>NET CASH: ${(sT-rT-eT).toFixed(2)} EGP</b>
+        `;
+        closeAllModals();
+        openModal('shiftSummaryModal');
+    }
+
+    function completeShiftAndWhatsApp() {
+        // 1. WhatsApp Logic
+        let name = document.getElementById('adminName').value;
+        let shiftNum = document.getElementById('shiftNumber').value;
+        let date = document.getElementById('shiftDate').value;
+        let timeFrom = document.getElementById('shiftFrom').value;
+        let notes = document.getElementById('shiftNotes').value || "No notes";
+        let timeNow = new Date().toLocaleTimeString();
+
+        let sT = sales.reduce((a,b)=> a+parseFloat(b.total), 0).toFixed(2);
+        let rT = refunds.reduce((a,b)=> a+b.total, 0).toFixed(2);
+        let eT = expenses.reduce((a,b)=> a+b.amount, 0).toFixed(2);
+        let net = (sT - rT - eT).toFixed(2);
+
+        let msg = `*تقرير إقفال الشفت*\n\n`;
+        msg += `أقر أنا *${name}* مدير الشفت رقم *${shiftNum}* بأنني قمت بتقفيل الشفت في تمام الساعة *${timeNow}* بتاريخ *${date}*.\n`;
+        msg += `فترة العمل بدأت من: ${timeFrom}\n\n`;
+        msg += `*الميزانية التوضيحية:*\n`;
+        msg += `💰 إجمالي المبيعات: ${sT} EGP\n`;
+        msg += `↩️ إجمالي المرتجعات: ${rT} EGP\n`;
+        msg += `💸 إجمالي المصروفات: ${eT} EGP\n`;
+        msg += `--------------------------\n`;
+        msg += `✅ *صافي العهدة (الخزنة): ${net} EGP*\n`;
+        msg += `--------------------------\n`;
+        msg += `📝 ملاحظات: ${notes}`;
+
+        let waUrl = `https://wa.me/${TARGET_WHATSAPP}?text=${encodeURIComponent(msg)}`;
+        window.open(waUrl, '_blank');
+
+        // 2. Excel Logic
+        let wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(sales), "Sales");
+        XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(refunds), "Refunds");
+        XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(expenses), "Expenses");
+        XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet([{"Admin":name, "Shift":shiftNum, "Sales":sT, "Refunds":rT, "Expenses":eT, "Net":net}]), "Net_Profit");
+        XLSX.writeFile(wb, `Shift_${shiftNum}_${date}.xlsx`);
+
+        // 3. Reset
+        sales = []; refunds = []; expenses = []; renderHistory(); renderRefunds(); renderExpenses(); closeAllModals();
+    }
+
+    // Helpers
+    function selectRef(m){ activeItem=m; document.getElementById('refSuggest').style.display='none'; document.getElementById('refSearch').value=m.name; }
+    function submitRefund(){ 
+        let q=document.getElementById('refQty').value, p=parseFloat(document.getElementById('refPrice').value); if(!activeItem||!q||isNaN(p)) return;
+        let r=parseQty(q, activeItem); refunds.unshift({name:activeItem.name, qty:r.label, total:p, time:new Date().toLocaleTimeString()});
+        let s=stock.find(st=>st.name===activeItem.name); if(s) s.qty+=r.deduct; renderRefunds(); closeAllModals();
+    }
+    function submitExpense(){
+        let to=document.getElementById('expTo').value, amt=parseFloat(document.getElementById('expAmount').value); if(!to||!amt) return;
+        expenses.unshift({to, item:document.getElementById('expItem').value, amount:amt, bill:document.getElementById('expBill').checked?'Yes':'No'});
+        renderExpenses(); closeAllModals();
+    }
+    function openModal(id){ document.getElementById(id).style.display='block'; }
+    function closeAllModals(){ document.querySelectorAll('.modal').forEach(m=>m.style.display='none'); }
+    function renderHistory(){ let b=document.getElementById('historyBody'); b.innerHTML=''; sales.forEach(s=>b.innerHTML+=`<tr><td>${s.time}</td><td>${s.name}</td><td>${s.total}</td><td>${s.disc}</td></tr>`); }
+    function renderRefunds(){ let b=document.getElementById('refundBody'); b.innerHTML=''; refunds.forEach(r=>b.innerHTML+=`<tr><td>${r.name}</td><td>${r.qty}</td><td>${r.total}</td><td>${r.time}</td></tr>`); }
+    function renderExpenses(){ let b=document.getElementById('expBody'); b.innerHTML=''; expenses.forEach(e=>b.innerHTML+=`<tr><td>${e.to}</td><td>${e.item}</td><td>${e.amount}</td><td>${e.bill}</td></tr>`); }
+</script>
+</body>
+</html>

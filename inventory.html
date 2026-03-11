@@ -1,0 +1,211 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Master Inventory | Elkady Pharmacy</title>
+    <style>
+        :root { --primary: #00ff88; --secondary: #60efff; --dark: #0f172a; --card: #1e293b; --text: #f8fafc; --danger: #ff4757; --warning: #f39c12; }
+        body { font-family: 'Segoe UI', sans-serif; background: var(--dark); color: var(--text); padding: 20px; margin: 0; }
+        .container { max-width: 1300px; margin: auto; }
+        .header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 25px; border-bottom: 2px solid rgba(0, 255, 136, 0.2); padding-bottom: 15px; }
+        .panel { background: var(--card); border-radius: 16px; padding: 20px; border: 1px solid rgba(255,255,255,0.1); margin-bottom: 20px; }
+        
+        /* Form Styling */
+        .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 15px; }
+        input, select { background: #0f172a; border: 1px solid #334155; border-radius: 8px; padding: 12px; color: white; outline: none; transition: 0.3s; box-sizing: border-box; font-family: inherit; }
+        input:focus, select:focus { border-color: var(--primary); box-shadow: 0 0 8px rgba(0, 255, 136, 0.2); }
+        
+        .search-bar { width: 100%; padding: 15px; background: #1e293b; border: 2px solid var(--secondary); border-radius: 12px; color: white; margin-bottom: 20px; font-size: 16px; }
+
+        /* Buttons */
+        .btn { padding: 10px 20px; border-radius: 8px; border: none; font-weight: bold; cursor: pointer; transition: 0.2s; }
+        .btn-add { background: var(--primary); color: var(--dark); }
+        .btn-nav { background: var(--warning); color: white; }
+
+        /* Table Styling */
+        table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+        th { text-align: left; color: #94a3b8; font-size: 11px; text-transform: uppercase; padding: 15px; border-bottom: 2px solid #334155; position: sticky; top: 0; background: var(--card); }
+        td { padding: 12px 15px; border-bottom: 1px solid rgba(255,255,255,0.05); font-size: 14px; }
+        
+        .type-badge { padding: 4px 8px; border-radius: 5px; font-size: 11px; font-weight: bold; background: rgba(96, 239, 255, 0.1); color: var(--secondary); border: 1px solid var(--secondary); }
+        .stock-val { font-family: 'Courier New', monospace; color: var(--primary); font-size: 18px; font-weight: bold; }
+        .low-stock { color: var(--danger); }
+        
+        .action-btns { display: flex; gap: 5px; }
+        .btn-update { background: var(--secondary); color: var(--dark); padding: 5px 10px; font-size: 12px; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <div class="header">
+        <h1>📦 STOCK CONTROL PANEL</h1>
+        <button class="btn btn-nav" onclick="window.location.href='index.html'">🛒 GO TO SALES TERMINAL</button>
+    </div>
+
+    <div class="panel">
+        <h3 style="margin-top:0; color: var(--primary);">Add New Medicine (إضافة صنف جديد)</h3>
+        <div class="form-grid">
+            <input type="text" id="name" placeholder="Medicine Name">
+            
+            <select id="type">
+                <option value="Tab">Tab (برشام)</option>
+                <option value="Syp">Syp (شراب)</option>
+                <option value="Amp">Amp (أمبول)</option>
+                <option value="Vial">Vial (فيال)</option>
+                <option value="Oint">Oint (مرهم)</option>
+                <option value="Drops">Drops (قطرة)</option>
+            </select>
+
+            <input type="text" id="qty" placeholder="Stock (e.g. 10.1)">
+            <input type="number" id="strips" placeholder="Strips/Box">
+            <input type="number" id="price" placeholder="Price/Box">
+            <button class="btn btn-add" onclick="addItem()">ADD MEDICINE</button>
+        </div>
+    </div>
+
+    <div class="panel">
+        <input type="text" class="search-bar" id="searchStock" placeholder="🔍 Search Inventory by Name..." onkeyup="renderInventory(this.value)">
+        <div style="max-height: 60vh; overflow-y: auto;">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Medicine Name</th>
+                        <th>Type</th>
+                        <th>Price</th>
+                        <th>Strips/Box</th>
+                        <th>Stock (Box.Strip)</th>
+                        <th>Update Qty (+/-)</th>
+                        <th>Action</th>
+                    </tr>
+                </thead>
+                <tbody id="inventoryBody"></tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<script>
+    // جلب البيانات من التخزين المحلي (نفس المفتاح المستخدم في صفحة المبيعات)
+    let stock = JSON.parse(localStorage.getItem('pharmacyData')) || [];
+
+    function addItem() {
+        let name = document.getElementById('name').value.trim();
+        let type = document.getElementById('type').value;
+        let qtyInput = document.getElementById('qty').value; // نصي للتعامل مع الرمز 10.1
+        let strips = parseInt(document.getElementById('strips').value) || 1;
+        let price = parseFloat(document.getElementById('price').value);
+
+        if (name && qtyInput && !isNaN(price)) {
+            // منع التكرار
+            if (stock.some(s => s.name.toLowerCase() === name.toLowerCase())) {
+                alert("This medicine already exists! Please update its quantity in the table below.");
+                return;
+            }
+
+            stock.push({ 
+                name: name, 
+                type: type, 
+                qty: parseFloat(qtyInput), // يخزن كقيمة رمزية 10.1
+                strips: strips, 
+                price: price 
+            });
+            save();
+            clearInputs();
+        } else {
+            alert("Please fill all fields correctly!");
+        }
+    }
+
+    function updateStockManual(originalName) {
+        let index = stock.findIndex(s => s.name === originalName);
+        let inputVal = document.getElementById(`edit-${index}`).value;
+        if (!inputVal) return;
+
+        // دعم الرموز + و - مع الحفاظ على المنطق الرمزي
+        if (inputVal.startsWith('+') || inputVal.startsWith('-')) {
+            let currentQty = stock[index].qty;
+            let change = parseFloat(inputVal); // سيأخذ الإشارة تلقائياً
+            
+            // فك الرموز لإجراء عملية "جمع/طرح" رمزية
+            let cParts = currentQty.toString().split('.');
+            let cB = parseInt(cParts[0]) || 0, cS = parseInt(cParts[1]) || 0;
+            
+            let vParts = Math.abs(change).toString().split('.');
+            let vB = parseInt(vParts[0]) || 0, vS = parseInt(vParts[1]) || 0;
+
+            let finalB, finalS;
+            if (change >= 0) {
+                finalS = cS + vS; finalB = cB + vB;
+                if(finalS >= stock[index].strips) { finalB += 1; finalS -= stock[index].strips; }
+            } else {
+                finalS = cS - vS; finalB = cB - vB;
+                if(finalS < 0) { finalB -= 1; finalS += stock[index].strips; }
+            }
+            stock[index].qty = parseFloat(finalB + "." + finalS);
+        } else {
+            stock[index].qty = parseFloat(inputVal);
+        }
+
+        save();
+    }
+
+    function save() {
+        localStorage.setItem('pharmacyData', JSON.stringify(stock));
+        renderInventory(document.getElementById('searchStock').value);
+    }
+
+    function renderInventory(filter = "") {
+        let body = document.getElementById('inventoryBody');
+        body.innerHTML = '';
+
+        // ترتيب أبجدي تلقائي (A to Z)
+        let sortedStock = [...stock].sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()));
+
+        sortedStock.forEach((item) => {
+            if (item.name.toLowerCase().includes(filter.toLowerCase())) {
+                let realIndex = stock.findIndex(s => s.name === item.name);
+                let isLow = parseFloat(item.qty) < 1.0;
+
+                body.innerHTML += `
+                    <tr>
+                        <td><b>${item.name}</b></td>
+                        <td><span class="type-badge">${item.type}</span></td>
+                        <td style="color:var(--primary)">${item.price.toFixed(2)}</td>
+                        <td>${item.strips}</td>
+                        <td class="stock-val ${isLow ? 'low-stock' : ''}">${item.qty.toFixed(1)}</td>
+                        <td>
+                            <div class="action-btns">
+                                <input type="text" id="edit-${realIndex}" placeholder="+/- Value" style="width:70px; padding:5px; margin:0;">
+                                <button class="btn btn-update" onclick="updateStockManual('${item.name}')">OK</button>
+                            </div>
+                        </td>
+                        <td>
+                            <button style="background:none; border:none; color:var(--danger); cursor:pointer; font-size:18px;" 
+                                    onclick="deleteItem('${item.name}')">🗑</button>
+                        </td>
+                    </tr>
+                `;
+            }
+        });
+    }
+
+    function deleteItem(name) {
+        if (confirm(`Are you sure you want to delete [${name}]?`)) {
+            stock = stock.filter(s => s.name !== name);
+            save();
+        }
+    }
+
+    function clearInputs() {
+        document.getElementById('name').value = '';
+        document.getElementById('qty').value = '';
+        document.getElementById('price').value = '';
+        document.getElementById('name').focus();
+    }
+
+    // رندر أولي عند فتح الصفحة
+    renderInventory();
+</script>
+</body>
+</html>
